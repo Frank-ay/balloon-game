@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>打气球 · Balloon Hunter</title>
+  <style>
+/* ============================================================
+   《打气球》网页版 · 全局样式
+   竖屏移动优先布局 · Canvas 战场 + DOM UI 叠加
+   ============================================================ */
+
+:root {
+  --game-w: 480px;
+  --game-h: 854px;
+
+  --sky-top: #1a2a52;
+  --sky-mid: #34508c;
+  --sky-low: #8fb8e0;
+
+  --glass: rgba(16, 22, 40, 0.72);
+  --glass-line: rgba(255, 255, 255, 0.12);
+
+  --c-cash: #4ee07a;
+  --c-coin: #ffd54a;
+  --c-shield: #46c2ff;
+  --c-hp: #ff5d6c;
+  --c-loss: #ff4757;
+  --c-crit: #ffa726;
+
+  --c-attack: #ff7043;
+  --c-defense: #42a5f5;
+  --c-economy: #ffca28;
+
+  --txt: #eef3ff;
+  --txt-dim: #9fb0cc;
+
+  --r: 14px;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.4);
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: #0a0e1a;
+  font-family: "PingFang SC", "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  color: var(--txt);
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- 游戏主容器（竖屏 16:9 安全比例） ---------- */
+#game {
+  position: relative;
+  width: min(100vw, calc(100vh * 0.562));
+  height: min(100vh, calc(100vw / 0.562));
+  max-width: var(--game-w);
+  max-height: var(--game-h);
+  background: linear-gradient(180deg, var(--sky-top) 0%, var(--sky-mid) 55%, var(--sky-low) 100%);
+  overflow: hidden;
+  box-shadow: 0 0 60px rgba(0, 0, 0, 0.6);
+  touch-action: none;
+  cursor: crosshair;
+}
+
+#stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ============================================================
+   顶部 HUD
+   ============================================================ */
+#hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 8px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: linear-gradient(180deg, rgba(8, 12, 26, 0.78), rgba(8, 12, 26, 0));
+  pointer-events: none;
+}
+#hud .hud-row { pointer-events: auto; }
+
+.hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hud-chip {
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: var(--txt);
+  backdrop-filter: blur(6px);
+}
+
+.btn-retreat {
+  cursor: pointer;
+  transition: transform 0.1s, background 0.15s, opacity 0.2s;
+}
+.btn-retreat:not(:disabled):active { transform: scale(0.93); }
+.btn-retreat:disabled { opacity: 0.35; cursor: default; }
+.btn-retreat:not(:disabled) {
+  background: rgba(255, 87, 87, 0.22);
+  border-color: rgba(255, 87, 87, 0.5);
+  color: #ffd0d0;
+}
+
+.hud-wave {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+}
+.wave-label { font-size: 11px; color: var(--txt-dim); letter-spacing: 2px; }
+.wave-num { font-size: 22px; font-weight: 800; line-height: 1; }
+.wave-type {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--txt-dim);
+}
+.wave-type.boss { background: rgba(255, 87, 108, 0.3); color: #ffd0d6; }
+.wave-type.elite { background: rgba(186, 104, 255, 0.3); color: #e6ccff; }
+.wave-type.rush { background: rgba(255, 71, 87, 0.3); color: #ffd0d0; }
+.wave-type.cash { background: rgba(255, 213, 74, 0.3); color: #fff0c0; }
+.wave-type.bonus { background: rgba(78, 224, 122, 0.3); color: #d0ffe0; }
+
+/* 双轨血条 */
+.hud-bars { display: flex; flex-direction: column; gap: 4px; }
+.bar {
+  position: relative;
+  height: 16px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.4);
+  border: 1px solid var(--glass-line);
+  overflow: hidden;
+}
+.bar-fill {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  transform-origin: left;
+  transition: width 0.18s ease-out;
+}
+.bar-shield .bar-fill { background: linear-gradient(90deg, #2a7fd0, var(--c-shield)); }
+.bar-hp .bar-fill { background: linear-gradient(90deg, #b02838, var(--c-hp)); }
+.bar-text {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+
+.hud-cur {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+.cur {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--glass);
+  border: 1px solid var(--glass-line);
+  border-radius: 9px;
+  padding: 3px 10px;
+  font-size: 13px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+.cur i { font-style: normal; font-size: 12px; }
+.cur-cash span { color: var(--c-cash); }
+.cur-coin span { color: var(--c-coin); }
+.cur-lost span { color: var(--c-loss); }
+.cur.pulse { animation: curpulse 0.3s ease-out; }
+@keyframes curpulse {
+  0% { transform: scale(1); }
+  40% { transform: scale(1.16); }
+  100% { transform: scale(1); }
+}
+
+/* ============================================================
+   底部三面板
+   ============================================================ */
+#panels {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  background: linear-gradient(0deg, rgba(8, 12, 26, 0.92), rgba(8, 12, 26, 0.7) 80%, rgba(8, 12, 26, 0));
+  padding: 6px 8px calc(8px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.panel-tabs {
+  display: flex;
+  gap: 6px;
+}
+.tab {
+  flex: 1;
+  padding: 8px 4px;
+  border: 1px solid var(--glass-line);
+  border-radius: 10px 10px 0 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--txt-dim);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.tab[data-panel="attack"].tab-active { background: rgba(255, 112, 67, 0.25); color: #ffd2c2; border-color: var(--c-attack); }
+.tab[data-panel="defense"].tab-active { background: rgba(66, 165, 245, 0.25); color: #cfe6ff; border-color: var(--c-defense); }
+.tab[data-panel="economy"].tab-active { background: rgba(255, 202, 40, 0.25); color: #fff0c0; border-color: var(--c-economy); }
+
+.panel-multi {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--txt-dim);
+  padding: 0 2px;
+}
+.panel-multi span { margin-right: 2px; }
+.mult {
+  padding: 3px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--glass-line);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--txt-dim);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.mult.tab-active { background: rgba(255, 255, 255, 0.2); color: var(--txt); }
+
+.panel-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.panel-list::-webkit-scrollbar { width: 4px; }
+.panel-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 4px; }
+
+.up-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border: 1px solid var(--glass-line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.08s, background 0.15s;
+}
+.up-btn:active { transform: scale(0.96); }
+.up-btn.affordable { background: rgba(78, 224, 122, 0.1); border-color: rgba(78, 224, 122, 0.35); }
+.up-btn.locked { opacity: 0.5; cursor: default; }
+.up-btn.maxed { opacity: 0.7; }
+.up-name {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--txt);
+}
+.up-lv {
+  font-size: 10px;
+  color: var(--txt-dim);
+  background: rgba(0, 0, 0, 0.3);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+.up-eff { font-size: 10px; color: var(--txt-dim); line-height: 1.3; }
+.up-cost {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-cash);
+}
+.up-cost.cant { color: var(--c-loss); }
+.up-cost.maxed { color: var(--c-coin); }
+.up-btn .lock-tag {
+  font-size: 9px;
+  color: var(--c-coin);
+}
+
+/* ============================================================
+   覆盖层 / 弹窗（结算、工坊、开始、天选）
+   ============================================================ */
+#overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(4, 7, 16, 0.78);
+  backdrop-filter: blur(4px);
+}
+#overlay.hidden { display: none; }
+
+.modal {
+  width: 100%;
+  max-width: 380px;
+  max-height: 92%;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #1c2745, #141c33);
+  border: 1px solid var(--glass-line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  padding: 20px 18px;
+  animation: pop 0.28s cubic-bezier(0.2, 1.3, 0.5, 1);
+}
+@keyframes pop {
+  0% { transform: scale(0.85); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+.modal h2 {
+  font-size: 22px;
+  text-align: center;
+  margin-bottom: 4px;
+}
+.modal .sub {
+  text-align: center;
+  font-size: 12px;
+  color: var(--txt-dim);
+  margin-bottom: 16px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.stat-cell {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-line);
+  border-radius: 11px;
+  padding: 10px;
+  text-align: center;
+}
+.stat-cell .v { font-size: 20px; font-weight: 800; }
+.stat-cell .l { font-size: 10px; color: var(--txt-dim); margin-top: 2px; }
+.stat-cell.coin .v { color: var(--c-coin); }
+.stat-cell.loss .v { color: var(--c-loss); }
+.stat-cell.wave .v { color: var(--c-shield); }
+
+.btn {
+  display: block;
+  width: 100%;
+  padding: 13px;
+  border: none;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.08s, filter 0.15s;
+  margin-top: 8px;
+}
+.btn:active { transform: scale(0.97); }
+.btn-primary { background: linear-gradient(135deg, #ff8a3d, #ff5d6c); color: #fff; }
+.btn-coin { background: linear-gradient(135deg, #ffd54a, #ffac33); color: #3a2800; }
+.btn-ghost { background: rgba(255, 255, 255, 0.08); color: var(--txt); border: 1px solid var(--glass-line); }
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:disabled:active { transform: none; }
+
+/* 工坊条目 */
+.shop-cat { margin: 14px 0 6px; font-size: 13px; font-weight: 700; color: var(--txt-dim); letter-spacing: 1px; }
+.shop-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--glass-line);
+  border-radius: 11px;
+  padding: 9px 11px;
+  margin-bottom: 6px;
+}
+.shop-item .info { flex: 1; min-width: 0; }
+.shop-item .nm { font-size: 13px; font-weight: 700; }
+.shop-item .ef { font-size: 10px; color: var(--txt-dim); margin-top: 1px; }
+.shop-item .lv { font-size: 10px; color: var(--c-coin); }
+.shop-buy {
+  flex-shrink: 0;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #ffd54a, #ffac33);
+  color: #3a2800;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.shop-buy:disabled { background: rgba(255, 255, 255, 0.1); color: var(--txt-dim); cursor: default; }
+.shop-buy:active:not(:disabled) { transform: scale(0.95); }
+
+/* 天选三选一 */
+.perk-row { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+.perk-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--glass-line);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+  transition: transform 0.1s, background 0.15s;
+}
+.perk-card:active { transform: scale(0.97); }
+.perk-card:hover { background: rgba(255, 255, 255, 0.12); }
+.perk-card .pi { font-size: 30px; }
+.perk-card .pt { font-size: 15px; font-weight: 800; }
+.perk-card .pd { font-size: 11px; color: var(--txt-dim); margin-top: 2px; }
+.perk-card.tradeoff { border-color: rgba(255, 167, 38, 0.45); }
+
+/* 开始 / 标题 */
+.title-big {
+  font-size: 40px;
+  font-weight: 900;
+  text-align: center;
+  background: linear-gradient(135deg, #ffd54a, #ff7043, #ff5d6c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  margin-bottom: 2px;
+  letter-spacing: 2px;
+}
+.title-en { text-align: center; font-size: 13px; color: var(--txt-dim); letter-spacing: 4px; margin-bottom: 18px; }
+.tier-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+.tier-opt {
+  padding: 12px 4px;
+  border: 1px solid var(--glass-line);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.05);
+  text-align: center;
+  cursor: pointer;
+}
+.tier-opt.sel { border-color: var(--c-coin); background: rgba(255, 213, 74, 0.15); }
+.tier-opt.locked { opacity: 0.35; cursor: default; }
+.tier-opt .tn { font-size: 16px; font-weight: 800; }
+.tier-opt .tm { font-size: 10px; color: var(--c-coin); }
+
+/* 提示 */
+#aim-hint {
+  position: absolute;
+  bottom: 200px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.7);
+  background: rgba(0, 0, 0, 0.4);
+  padding: 6px 14px;
+  border-radius: 20px;
+  pointer-events: none;
+  animation: hintfade 4s ease-out forwards;
+}
+@keyframes hintfade {
+  0%, 60% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.hidden { display: none !important; }
+
+.tag {
+  display: inline-block;
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  margin-left: 5px;
+}
+.tag-new { background: var(--c-loss); color: #fff; }
+.tag-core { background: var(--c-coin); color: #3a2800; }
+
+/* 小屏适配 */
+@media (max-height: 700px) {
+  .panel-list { max-height: 130px; }
+  .title-big { font-size: 32px; }
+}
+
+</style>
+</head>
+<body>
+  <!-- 竖屏游戏容器 -->
+  <div id="game">
+    <!-- 游戏渲染层 -->
+    <canvas id="stage"></canvas>
+
+    <!-- 顶部 HUD -->
+    <header id="hud">
+      <div class="hud-row hud-top">
+        <div class="hud-chip" id="hud-tier" title="当前 Tier">T1</div>
+        <div class="hud-wave">
+          <span class="wave-label">WAVE</span>
+          <span class="wave-num" id="hud-wave">1</span>
+          <span class="wave-type" id="hud-wavetype">普通波</span>
+        </div>
+        <button class="hud-chip btn-retreat" id="btn-retreat" disabled title="Wave 10 后解锁主动收兵">鸣金</button>
+      </div>
+
+      <div class="hud-row hud-bars">
+        <div class="bar bar-shield">
+          <div class="bar-fill" id="bar-shield"></div>
+          <span class="bar-text" id="txt-shield">护盾</span>
+        </div>
+        <div class="bar bar-hp">
+          <div class="bar-fill" id="bar-hp"></div>
+          <span class="bar-text" id="txt-hp">生命</span>
+        </div>
+      </div>
+
+      <div class="hud-row hud-cur">
+        <div class="cur cur-cash"><i>💵</i><span id="hud-cash">0</span></div>
+        <div class="cur cur-coin"><i>🪙</i><span id="hud-coin">0</span></div>
+        <div class="cur cur-lost" title="本局逃走损失"><i>📉</i><span id="hud-lost">0</span></div>
+      </div>
+    </header>
+
+    <!-- 底部三面板 -->
+    <section id="panels">
+      <nav class="panel-tabs">
+        <button class="tab tab-active" data-panel="attack">🔥 火力</button>
+        <button class="tab" data-panel="defense">🛡️ 防护</button>
+        <button class="tab" data-panel="economy">💰 经济</button>
+      </nav>
+      <div class="panel-multi" id="panel-multi">
+        <span>购买</span>
+        <button class="mult tab-active" data-mult="1">×1</button>
+        <button class="mult" data-mult="10">×10</button>
+        <button class="mult" data-mult="-1">Max</button>
+      </div>
+      <div class="panel-list" id="panel-list"><!-- 升级项注入 --></div>
+    </section>
+
+    <!-- 弹窗 / 覆盖层 -->
+    <div id="overlay" class="hidden"></div>
+
+    <!-- 开火热区提示 -->
+    <div id="aim-hint" class="hidden">移动鼠标 / 手指瞄准 · 自动开火</div>
+  </div>
+
+  <script>
+(()=>{var p={W:480,H:854},n={escapeY:132,battleTop:150,battleBottom:568,turretX:240,turretY:616,turretR:30},dt=42;function F(i,t=1){return Math.round(100*Math.pow(1.1,i-1)*It(t))}function et(i){return Math.max(1,Math.round(i*.5))}function ut(i,t=1){return Math.max(1,Math.round(i*.05*it(t)))}function ft(i){return 50+5*i}function st(i){let t=Math.round(4+.5*i);return Math.min(t,22)}function pt(i,t=1){let e=F(i,t),s=st(i);return Math.round(e*s*2.2)}function mt(i,t=1){return Math.round(et(F(i,t))*8)}var bt=90;function It(i){return Math.pow(1.25,i-1)}function vt(i){return Math.pow(1.15,i-1)}function it(i){return Math.pow(1.5,i-1)}var kt=100,Y=8,at=[{top:"#1a2a52",mid:"#34508c",low:"#8fb8e0",name:"低空·城市上空"},{top:"#142447",mid:"#2d4a86",low:"#79a8d8",name:"低空·黄昏"},{top:"#0f1f44",mid:"#264485",low:"#6fa0d6",name:"高空·云层"},{top:"#161a3d",mid:"#34357a",low:"#8a7fc8",name:"高空·暮云"},{top:"#1d1340",mid:"#3a2a78",low:"#9b6fc0",name:"平流层"},{top:"#201038",mid:"#451f6e",low:"#8c4fa8",name:"平流层·极光"},{top:"#0d0a26",mid:"#1f1850",low:"#4a3f9e",name:"太空边缘"},{top:"#08061a",mid:"#160f3a",low:"#2e2877",name:"太空·深空"}];function P(i,t,e){return Math.ceil(i*Math.pow(t,e))}function D(i,t,e,s){let a=0;for(let r=0;r<s;r++)a+=P(i,t,e+r);return a}function B(i,t,e,s,a=999){let r=0,o=0;for(;o<a;){let l=P(i,t,e+o);if(r+l>s)break;r+=l,o++}return{count:o,cost:r}}var w={bossEvery:10,bonusAfterBoss:!0,eliteChance:.32,cashWaveEvery:[8,12],rushFromWave:15,rushChance:.18},L={startCash:200,interestCap:5e3,retreatGraceWave:10},$={baseShield:100,baseHp:80,landerDmgBase:18};var yt=["","K","M","B","T","Qa","Qi","Sx","Sp","Oc","No","Dc"];function u(i){if(i==null||isNaN(i))return"0";if(i<0)return"-"+u(-i);if(i<1e3)return Math.floor(i).toString();let t=0,e=i;for(;e>=1e3&&t<yt.length-1;)e/=1e3,t++;return(e<10?e.toFixed(2):e<100?e.toFixed(1):Math.floor(e).toString())+yt[t]}function gt(i){i=Math.max(0,Math.floor(i));let t=Math.floor(i/60),e=i%60;return`${t}:${e.toString().padStart(2,"0")}`}var N=class{constructor(t){this.canvas=t,this.ctx=t.getContext("2d"),this.dpr=Math.min(window.devicePixelRatio||1,2),this.clouds=[];for(let e=0;e<5;e++)this.clouds.push({x:Math.random()*p.W,y:90+Math.random()*360,s:.5+Math.random()*.9,spd:4+Math.random()*8});this.stars=[];for(let e=0;e<40;e++)this.stars.push({x:Math.random()*p.W,y:Math.random()*480,r:Math.random()*1.4+.3,tw:Math.random()*Math.PI*2});this.resize()}resize(){let{W:t,H:e}=p;this.canvas.width=t*this.dpr,this.canvas.height=e*this.dpr,this.ctx.setTransform(this.dpr,0,0,this.dpr,0,0)}draw(t){let e=this.ctx,{W:s,H:a}=p;e.setTransform(this.dpr,0,0,this.dpr,0,0),e.clearRect(0,0,s,a),this.drawSky(e,t),e.save(),e.translate(t.feedback.shakeX,t.feedback.shakeY),this.drawEscapeLine(e,t);for(let r of t.drops)this.drawDrop(e,r);for(let r of t.enemies)this.drawEnemy(e,r,t);for(let r of t.bullets)this.drawBullet(e,r);this.drawTurret(e,t);for(let r of t.particles)this.drawParticle(e,r);for(let r of t.floats)this.drawFloat(e,r);e.restore(),t.feedback.flashAlpha>0&&(e.fillStyle=t.feedback.flashColor,e.globalAlpha=t.feedback.flashAlpha,e.fillRect(0,0,s,a),e.globalAlpha=1)}drawSky(t,e){let{W:s,H:a}=p,r=at[Math.min(e.tier-1,at.length-1)],o=t.createLinearGradient(0,0,0,a);if(o.addColorStop(0,r.top),o.addColorStop(.55,r.mid),o.addColorStop(1,r.low),t.fillStyle=o,t.fillRect(0,0,s,a),e.tier>=6)for(let l of this.stars){let h=.4+Math.sin(e.time*2+l.tw)*.3;t.fillStyle=`rgba(255,255,255,${h})`,t.beginPath(),t.arc(l.x,l.y,l.r,0,Math.PI*2),t.fill()}else for(let l of this.clouds){let h=(l.x+e.time*l.spd)%(s+120)-60;t.fillStyle=`rgba(255,255,255,${.1*l.s})`,this.blob(t,h,l.y,40*l.s,18*l.s)}}blob(t,e,s,a,r){t.beginPath(),t.ellipse(e,s,a,r,0,0,Math.PI*2),t.ellipse(e+a*.7,s+r*.2,a*.7,r*.8,0,0,Math.PI*2),t.ellipse(e-a*.7,s+r*.2,a*.6,r*.7,0,0,Math.PI*2),t.fill()}drawEscapeLine(t,e){let s=n.escapeY;t.save(),t.strokeStyle="rgba(255,90,90,0.35)",t.lineWidth=2,t.setLineDash([10,8]),t.beginPath(),t.moveTo(0,s),t.lineTo(p.W,s),t.stroke(),t.setLineDash([]);let a=t.createLinearGradient(0,0,0,s);a.addColorStop(0,"rgba(255,70,70,0.16)"),a.addColorStop(1,"rgba(255,70,70,0)"),t.fillStyle=a,t.fillRect(0,0,p.W,s),t.restore()}drawEnemy(t,e,s){if(e.boss){this.drawBoss(t,e);return}if(e.type==="dart"){this.drawDart(t,e);return}this.drawBalloon(t,e)}drawBalloon(t,e){let s=t;e.type==="thief"&&e.hovering&&(s.strokeStyle="rgba(165,94,234,0.5)",s.lineWidth=2,s.setLineDash([4,4]),s.beginPath(),s.moveTo(e.x,e.y),s.lineTo(n.turretX,n.turretY),s.stroke(),s.setLineDash([])),this.drawTreasure(s,e);let a=e.radius*e.squashX,r=e.radius*e.squashY;s.strokeStyle="rgba(0,0,0,0.25)",s.lineWidth=1.5,s.beginPath(),s.moveTo(e.x,e.y+r*.9),s.quadraticCurveTo(e.x+4,e.y+r+8,e.x,e.y+r+14),s.stroke(),s.save(),s.translate(e.x,e.y);let o=s.createRadialGradient(-a*.3,-r*.35,a*.1,0,0,a*1.1);if(o.addColorStop(0,this.lighten(e.color,.4)),o.addColorStop(.7,e.color),o.addColorStop(1,this.darken(e.color,.25)),s.fillStyle=o,s.beginPath(),s.ellipse(0,0,a,r,0,0,Math.PI*2),s.fill(),e.type==="shield"&&(s.strokeStyle="rgba(120,180,255,0.8)",s.lineWidth=3,s.beginPath(),s.ellipse(0,0,a+4,r+4,0,0,Math.PI*2),s.stroke()),e.layers>1){s.strokeStyle="rgba(255,255,255,0.35)",s.lineWidth=1.5;for(let l=1;l<e.curLayer;l++)s.beginPath(),s.ellipse(0,0,a*(l/e.curLayer),r*(l/e.curLayer),0,0,Math.PI*2),s.stroke()}if(s.fillStyle="rgba(255,255,255,0.5)",s.beginPath(),s.ellipse(-a*.32,-r*.36,a*.22,r*.16,-.5,0,Math.PI*2),s.fill(),e.hitFlash>0&&(s.fillStyle=`rgba(255,255,255,${e.hitFlash*.7})`,s.beginPath(),s.ellipse(0,0,a,r,0,0,Math.PI*2),s.fill()),s.restore(),e.escaping){let l=.5+Math.sin(e.age*16)*.5;s.strokeStyle=`rgba(255,70,70,${.5+l*.5})`,s.lineWidth=2.5,s.beginPath(),s.ellipse(e.x,e.y,a+6,r+6,0,0,Math.PI*2),s.stroke(),s.fillStyle="#ff4757",s.font="bold 16px sans-serif",s.textAlign="center",s.fillText("!",e.x,e.y-r-10)}e.type==="timer"&&(s.fillStyle=e.timer<8?"#ff4757":"#fff",s.font="bold 13px sans-serif",s.textAlign="center",s.fillText(Math.ceil(Math.max(0,e.timer))+"s",e.x,e.y-r-8)),this.drawHpBar(s,e,r)}drawTreasure(t,e){let s=e.treasureScale,a=7*s,r=6*s,o=e.y+e.radius*e.squashY+10;t.save(),t.translate(e.x,o),t.fillStyle="#caa23a",t.fillRect(-a,-r*.5,a*2,r),t.fillStyle="#ffd54a",t.fillRect(-a,-r*.5,a*2,r*.5),t.fillStyle="#7a5b14",t.font=`bold ${Math.round(7*s)}px sans-serif`,t.textAlign="center",t.textBaseline="middle",t.fillText("$",0,0),t.textBaseline="alphabetic",t.globalAlpha=.25,t.fillStyle="#ffe27a",t.beginPath(),t.arc(0,0,a*1.6,0,Math.PI*2),t.fill(),t.globalAlpha=1,t.restore()}drawHpBar(t,e,s){if(e.hp>=e.maxHp)return;let a=e.radius*1.6,r=e.x-a/2,o=e.y-s-(e.type==="timer"||e.escaping?24:8);t.fillStyle="rgba(0,0,0,0.5)",t.fillRect(r,o,a,3),t.fillStyle=e.hp/e.maxHp>.4?"#4ee07a":"#ff5d6c",t.fillRect(r,o,a*(e.hp/e.maxHp),3)}drawDart(t,e){let s=Math.atan2(e.ty-e.y,e.tx-e.x);t.save(),t.translate(e.x,e.y),t.rotate(s),t.strokeStyle="rgba(255,120,80,0.4)",t.lineWidth=3,t.beginPath(),t.moveTo(-e.radius*1.6,0),t.lineTo(-e.radius*3,0),t.stroke(),t.fillStyle=e.hitFlash>0?"#fff":"#c0392b",t.beginPath(),t.moveTo(e.radius,0),t.lineTo(0,-e.radius*.6),t.lineTo(-e.radius,0),t.lineTo(0,e.radius*.6),t.closePath(),t.fill(),t.fillStyle="#7f8c8d",t.beginPath(),t.moveTo(e.radius,0),t.lineTo(e.radius*1.5,0),t.lineTo(0,-e.radius*.3),t.lineTo(0,e.radius*.3),t.closePath(),t.fill(),t.restore()}drawBoss(t,e){let s=t,a=e.shake?(Math.random()*2-1)*e.shake:0,r=e.phase>=3?(e.phase-2)*.08:0;s.save(),s.translate(e.x+a,e.y),s.rotate(r);let o=e.radius*1.6,l=e.radius*.9;s.globalAlpha=.3,s.fillStyle="#ffe27a",s.beginPath(),s.ellipse(0,l*.5,o,l*.6,0,0,Math.PI*2),s.fill(),s.globalAlpha=1;for(let m=-2;m<=2;m++)s.fillStyle=["#ff5d6c","#ffd54a","#4ee07a","#46c2ff","#a55eea"][m+2],s.beginPath(),s.ellipse(m*o*.35,l*.7,9,11,0,0,Math.PI*2),s.fill();let h=s.createLinearGradient(0,-l,0,l);h.addColorStop(0,"#8a6d3b"),h.addColorStop(1,"#4a3823"),s.fillStyle=h,this.roundRect(s,-o,-l,o*2,l*1.6,14),s.fill();for(let m=-2;m<=2;m++)s.fillStyle="#ffe27a",s.beginPath(),s.arc(m*o*.4,-l*.2,5,0,Math.PI*2),s.fill();if(s.fillStyle="#c0392b",s.beginPath(),s.ellipse(0,-l*1.1,o*.85,l*.7,0,0,Math.PI*2),s.fill(),e.hitFlash>0&&(s.fillStyle=`rgba(255,255,255,${e.hitFlash*.6})`,this.roundRect(s,-o,-l,o*2,l*1.6,14),s.fill()),s.restore(),e.phase>=2)for(let m=0;m<2;m++){let O=.3+Math.random()*.3;s.fillStyle=e.phase>=3?`rgba(255,${100+Math.random()*80},40,${O})`:`rgba(80,80,80,${O})`,s.beginPath(),s.arc(e.x+(Math.random()*2-1)*o,e.y-l-Math.random()*20,6+Math.random()*8,0,Math.PI*2),s.fill()}let c=p.W-80,f=40,v=n.escapeY+18;s.fillStyle="rgba(0,0,0,0.5)",this.roundRect(s,f,v,c,10,5),s.fill(),s.fillStyle="#ff5d6c",this.roundRect(s,f,v,c*(e.hp/e.maxHp),10,5),s.fill(),s.fillStyle="#fff",s.font="bold 11px sans-serif",s.textAlign="center",s.fillText(`运宝飞艇  ${u(e.hp)} / ${u(e.maxHp)}`,p.W/2,v-4);let y=Math.max(0,e.bossTimer);s.fillStyle=y<20?"#ff4757":"#ffd54a",s.textAlign="right",s.fillText(`⏱ ${gt(y)}`,f+c,v+24),s.textAlign="left"}drawBullet(t,e){t.strokeStyle=e.color,t.lineWidth=e.radius,t.lineCap="round",t.globalAlpha=.5,t.beginPath(),t.moveTo(e.x,e.y),t.lineTo(e.x-e.vx*.012,e.y-e.vy*.012),t.stroke(),t.globalAlpha=1,t.fillStyle=e.color,t.beginPath(),t.arc(e.x,e.y,e.radius,0,Math.PI*2),t.fill(),e.crit&&(t.strokeStyle="rgba(255,213,74,0.6)",t.lineWidth=1,t.beginPath(),t.arc(e.x,e.y,e.radius+2,0,Math.PI*2),t.stroke())}drawDrop(t,e){t.save(),t.translate(e.x,e.y),t.globalAlpha=.3,t.fillStyle=e.kind==="coin"?"#ffd54a":"#4ee07a",t.beginPath(),t.arc(0,0,e.size*1.8,0,Math.PI*2),t.fill(),t.globalAlpha=1;let s=Math.cos(e.spin);t.scale(Math.abs(s)*.6+.4,1),e.kind==="coin"?(t.fillStyle="#ffac33",t.beginPath(),t.arc(0,0,e.size,0,Math.PI*2),t.fill(),t.fillStyle="#ffd54a",t.beginPath(),t.arc(0,0,e.size*.7,0,Math.PI*2),t.fill()):(t.fillStyle="#2bb35a",t.beginPath(),t.arc(0,0,e.size,0,Math.PI*2),t.fill(),t.fillStyle="#fff",t.font=`bold ${Math.round(e.size*1.4)}px sans-serif`,t.textAlign="center",t.textBaseline="middle",t.fillText("$",0,.5),t.textBaseline="alphabetic"),t.restore()}drawParticle(t,e){t.globalAlpha=e.alpha,e.kind==="ring"?(t.strokeStyle=e.color,t.lineWidth=2*e.alpha,t.beginPath(),t.arc(e.x,e.y,e.size,0,Math.PI*2),t.stroke()):e.kind==="spark"?(t.strokeStyle=e.color,t.lineWidth=e.size,t.lineCap="round",t.beginPath(),t.moveTo(e.x,e.y),t.lineTo(e.x-e.vx*.02,e.y-e.vy*.02),t.stroke()):e.kind==="smoke"?(t.fillStyle=e.color,t.beginPath(),t.arc(e.x,e.y,e.size,0,Math.PI*2),t.fill()):(t.save(),t.translate(e.x,e.y),t.rotate(e.rot),t.fillStyle=e.color,t.fillRect(-e.size/2,-e.size/2,e.size,e.size*.6),t.restore()),t.globalAlpha=1}drawFloat(t,e){t.save(),t.globalAlpha=e.alpha,t.translate(e.x,e.y),t.scale(e.scale,e.scale),t.font=`bold ${e.size}px sans-serif`,t.textAlign="center",t.lineWidth=3,t.strokeStyle="rgba(0,0,0,0.7)",t.strokeText(e.text,0,0),t.fillStyle=e.color,t.fillText(e.text,0,0),t.restore(),t.globalAlpha=1}drawTurret(t,e){let s=e.turret;if(s.shield>0){let l=s.shield/s.maxShield;t.save(),t.strokeStyle=`rgba(70,194,255,${.3+l*.4+s.damageFlash*.3})`,t.lineWidth=3+l*3,t.beginPath(),t.arc(s.x,s.y,s.r+16,Math.PI,Math.PI*2),t.stroke(),t.globalAlpha=.08+l*.08,t.fillStyle="#46c2ff",t.beginPath(),t.arc(s.x,s.y,s.r+16,Math.PI,Math.PI*2),t.fill(),t.restore()}let a=s.recoil*6;t.save(),t.translate(s.x,s.y),t.rotate(s.angle),t.fillStyle="#3a4151",t.fillRect(-a,-6,s.r+14-a,12),t.fillStyle="#2a303d",t.fillRect(s.r+6-a,-7,6,14),s.muzzleFlash>0&&(t.fillStyle=`rgba(255,220,120,${s.muzzleFlash})`,t.beginPath(),t.arc(s.r+14-a,0,7*s.muzzleFlash,0,Math.PI*2),t.fill()),t.restore(),t.save(),t.translate(s.x,s.y);let r=s.stage,o=t.createLinearGradient(0,-s.r,0,s.r);o.addColorStop(0,s.damageFlash>0?"#ff8a8a":"#5a6477"),o.addColorStop(1,"#333a48"),t.fillStyle=o,t.beginPath(),t.arc(0,0,s.r,Math.PI,Math.PI*2),t.fill(),t.fillStyle="#2a303d",t.fillRect(-s.r-4,0,s.r*2+8,16),r>=1&&(t.strokeStyle="rgba(0,0,0,0.5)",t.lineWidth=1.5,t.beginPath(),t.moveTo(-s.r*.4,-s.r*.3),t.lineTo(-s.r*.1,0),t.lineTo(-s.r*.3,s.r*.1),t.stroke()),r>=2&&(t.fillStyle="rgba(60,60,60,0.4)",t.beginPath(),t.arc(s.r*.3,-s.r*.5-Math.sin(e.time*3)*4,7,0,Math.PI*2),t.fill()),t.restore()}roundRect(t,e,s,a,r,o){t.beginPath(),t.moveTo(e+o,s),t.arcTo(e+a,s,e+a,s+r,o),t.arcTo(e+a,s+r,e,s+r,o),t.arcTo(e,s+r,e,s,o),t.arcTo(e,s,e+a,s,o),t.closePath()}lighten(t,e){return this.mix(t,"#ffffff",e)}darken(t,e){return this.mix(t,"#000000",e)}mix(t,e,s){let a=this.parse(t),r=this.parse(e),o=Math.round(a[0]+(r[0]-a[0])*s),l=Math.round(a[1]+(r[1]-a[1])*s),h=Math.round(a[2]+(r[2]-a[2])*s);return`rgb(${o},${l},${h})`}parse(t){if(t[0]==="#"){let s=parseInt(t.slice(1),16);return t.length===7?[s>>16&255,s>>8&255,s&255]:[0,0,0]}let e=t.match(/\d+/g);return e?e.map(Number):[255,255,255]}};var zt={pop:35,hit:40,coin:28,metal:45,crit:50},rt=class{constructor(){this.ctx=null,this.master=null,this.enabled=!0,this._last=new Map}init(){if(this.ctx){this.ctx.state==="suspended"&&this.ctx.resume();return}try{let t=window.AudioContext||window.webkitAudioContext;this.ctx=new t,this.master=this.ctx.createGain(),this.master.gain.value=.5,this.master.connect(this.ctx.destination)}catch(t){console.warn("[音频] 初始化失败",t),this.enabled=!1}}setEnabled(t){this.enabled=t,this.master&&(this.master.gain.value=t?.5:0)}_ok(t){if(!this.enabled||!this.ctx)return!1;let e=zt[t];if(e){let s=this.ctx.currentTime*1e3,a=this._last.get(t)||0;if(s-a<e)return!1;this._last.set(t,s)}return!0}_tone({freq:t,freq2:e,dur:s=.12,type:a="square",gain:r=.18,delay:o=0}){let l=this.ctx.currentTime+o,h=this.ctx.createOscillator(),c=this.ctx.createGain();h.type=a,h.frequency.setValueAtTime(t,l),e&&h.frequency.exponentialRampToValueAtTime(Math.max(1,e),l+s),c.gain.setValueAtTime(1e-4,l),c.gain.exponentialRampToValueAtTime(r,l+.006),c.gain.exponentialRampToValueAtTime(1e-4,l+s),h.connect(c).connect(this.master),h.start(l),h.stop(l+s+.02)}_noise({dur:t=.09,gain:e=.25,freq:s=1200,q:a=1,delay:r=0}){let o=this.ctx.currentTime+r,l=Math.floor(this.ctx.sampleRate*t),h=this.ctx.createBuffer(1,l,this.ctx.sampleRate),c=h.getChannelData(0);for(let m=0;m<l;m++)c[m]=(Math.random()*2-1)*(1-m/l);let f=this.ctx.createBufferSource();f.buffer=h;let v=this.ctx.createBiquadFilter();v.type="bandpass",v.frequency.value=s,v.Q.value=a;let y=this.ctx.createGain();y.gain.setValueAtTime(e,o),y.gain.exponentialRampToValueAtTime(1e-4,o+t),f.connect(v).connect(y).connect(this.master),f.start(o),f.stop(o+t+.02)}play(t){if(this._ok(t))switch(t){case"pop":this._noise({dur:.08,gain:.22,freq:1e3,q:.8}),this._tone({freq:420,freq2:120,dur:.1,type:"triangle",gain:.14});break;case"hit":this._tone({freq:240,freq2:160,dur:.05,type:"square",gain:.06});break;case"crit":this._tone({freq:1568,dur:.12,type:"square",gain:.14}),this._tone({freq:2093,dur:.1,type:"square",gain:.1,delay:.03});break;case"metal":this._noise({dur:.06,gain:.18,freq:3200,q:2}),this._tone({freq:1320,freq2:880,dur:.08,type:"sawtooth",gain:.08});break;case"coin":this._tone({freq:988,dur:.06,type:"square",gain:.1}),this._tone({freq:1319,dur:.07,type:"square",gain:.1,delay:.05});break;case"shieldHit":this._tone({freq:180,freq2:90,dur:.18,type:"sawtooth",gain:.18});break;case"hurt":this._tone({freq:140,freq2:70,dur:.3,type:"square",gain:.22});break;case"boss":this._tone({freq:80,freq2:200,dur:.8,type:"sawtooth",gain:.2});break;case"bossDie":this._noise({dur:.7,gain:.3,freq:600,q:.5}),this._tone({freq:300,freq2:60,dur:.7,type:"triangle",gain:.2});break;case"lose":this._tone({freq:520,freq2:180,dur:.35,type:"triangle",gain:.16});break;case"upgrade":this._tone({freq:660,dur:.06,type:"square",gain:.12}),this._tone({freq:990,dur:.08,type:"square",gain:.12,delay:.05});break;case"perk":this._tone({freq:784,dur:.1,type:"triangle",gain:.14}),this._tone({freq:1175,dur:.12,type:"triangle",gain:.14,delay:.08});break;default:break}}},U=new rt;var x={fireRate:11,critChance:.55,critMult:15,multishot:8,dmgReduce:.8,knockback:.6,interestRate:.15},S=[{id:"a_dmg",panel:"attack",name:"基础伤害",icon:"💥",base:10,growth:1.2,max:null,unlock:!0,apply:(i,t)=>{i.damage+=t*4},eff:i=>`+${i*4} 伤害`},{id:"a_rate",panel:"attack",name:"攻击速度",icon:"⚡",base:15,growth:1.22,max:70,unlock:!0,apply:(i,t)=>{i.fireRate+=t*.14},eff:i=>`+${(i*.14).toFixed(2)} 发/秒`},{id:"a_crit",panel:"attack",name:"暴击率",icon:"🎯",base:12,growth:1.18,max:40,unlock:!0,apply:(i,t)=>{i.critChance+=t*.014},eff:i=>`暴击 +${Math.round(i*1.4)}%`},{id:"a_critx",panel:"attack",name:"暴击倍率",icon:"✴️",base:20,growth:1.2,max:52,unlock:!0,apply:(i,t)=>{i.critMult+=t*.25},eff:i=>`暴伤 ×${(2+i*.25).toFixed(2)}`},{id:"a_multi",panel:"attack",name:"多重弹道",icon:"🔱",base:40,growth:1.3,max:60,unlock:!1,apply:(i,t)=>{i.multishot+=t*.09},eff:i=>`+${(i*.09).toFixed(2)} 散射弹`},{id:"a_pierce",panel:"attack",name:"穿甲弹道",icon:"🔩",base:60,growth:1.25,max:1,unlock:!1,apply:(i,t)=>{t>0&&(i.pierce=!0)},eff:i=>i>0?"无视护盾减伤":"未装备"},{id:"d_shield",panel:"defense",name:"护盾值",icon:"🛡️",base:12,growth:1.2,max:null,unlock:!0,apply:(i,t)=>{i.maxShield+=t*9},eff:i=>`+${i*9} 护盾`},{id:"d_regen",panel:"defense",name:"护盾回复",icon:"♻️",base:15,growth:1.22,max:null,unlock:!0,apply:(i,t)=>{i.shieldRegen+=t*1.6},eff:i=>`+${(i*1.6).toFixed(1)}/秒`},{id:"d_hp",panel:"defense",name:"炮台生命",icon:"❤️",base:12,growth:1.2,max:null,unlock:!0,apply:(i,t)=>{i.maxHp+=t*7},eff:i=>`+${i*7} 生命`},{id:"d_reduce",panel:"defense",name:"减伤护甲",icon:"🦺",base:30,growth:1.25,max:50,unlock:!1,apply:(i,t)=>{i.dmgReduce+=t*.018},eff:i=>`减伤 +${Math.round(i*1.8)}%`},{id:"d_knock",panel:"defense",name:"击退迟滞",icon:"🪃",base:35,growth:1.28,max:40,unlock:!1,apply:(i,t)=>{i.knockback+=t*.02},eff:i=>`${Math.round(i*2)}% 命中击退`},{id:"e_cash",panel:"economy",name:"Cash 加成",icon:"💵",base:8,growth:1.18,max:null,unlock:!0,apply:(i,t)=>{i.cashMult+=t*.07},eff:i=>`击杀 Cash ×${(1+i*.07).toFixed(2)}`},{id:"e_wcash",panel:"economy",name:"每波 Cash",icon:"📦",base:8,growth:1.18,max:null,unlock:!0,apply:(i,t)=>{i.waveCash+=t*5},eff:i=>`波末 +${i*5} Cash`},{id:"e_coin",panel:"economy",name:"Coin 加成",icon:"🪙",base:20,growth:1.22,max:null,unlock:!0,apply:(i,t)=>{i.coinMult+=t*.05},eff:i=>`击杀 Coin ×${(1+i*.05).toFixed(2)}`},{id:"e_interest",panel:"economy",name:"利息",icon:"🏦",base:30,growth:1.25,max:30,unlock:!1,apply:(i,t)=>{i.interestRate+=t*.008},eff:i=>`波末持有 +${(i*.8).toFixed(1)}%`},{id:"e_wcoin",panel:"economy",name:"每波 Coin",icon:"💠",base:20,growth:1.22,max:null,unlock:!1,apply:(i,t)=>{i.waveCoin+=t*2},eff:i=>`波末 +${i*2} Coin`}],G=Object.fromEntries(S.map(i=>[i.id,i]));function Mt(i){return i.fireRate=Math.min(i.fireRate,x.fireRate),i.critChance=Math.min(i.critChance,x.critChance),i.critMult=Math.min(i.critMult,x.critMult),i.multishot=Math.min(i.multishot,x.multishot),i.dmgReduce=Math.min(i.dmgReduce,x.dmgReduce),i.knockback=Math.min(i.knockback,x.knockback),i.interestRate=Math.min(i.interestRate,x.interestRate),i}var W=[{id:"ws_dmg",cat:"attack",name:"弹头伤害",icon:"💥",base:50,growth:1.18,max:null,apply:(i,t)=>{i.damage+=t*2},eff:i=>`基础伤害 +${i*2}`},{id:"ws_rate",cat:"attack",name:"基础攻速",icon:"⚡",base:80,growth:1.22,max:null,apply:(i,t)=>{i.fireRate+=t*.05},eff:i=>`基础攻速 +${(i*.05).toFixed(2)}`},{id:"ws_crit",cat:"attack",name:"暴击底子",icon:"🎯",base:70,growth:1.2,max:30,apply:(i,t)=>{i.critChance+=t*.01},eff:i=>`暴击底 +${i}%`},{id:"ws_shield",cat:"defense",name:"护盾底座",icon:"🛡️",base:60,growth:1.18,max:null,apply:(i,t)=>{i.maxShield+=t*15},eff:i=>`基础护盾 +${i*15}`},{id:"ws_hp",cat:"defense",name:"炮台装甲",icon:"❤️",base:60,growth:1.18,max:null,apply:(i,t)=>{i.maxHp+=t*12},eff:i=>`基础生命 +${i*12}`},{id:"ws_coin",cat:"economy",name:"Coin 母矿",icon:"🪙",base:100,growth:1.25,max:null,apply:(i,t)=>{i.coinMult+=t*.1},eff:i=>`全局 Coin ×${(1+i*.1).toFixed(1)}`},{id:"ws_cash",cat:"economy",name:"Cash 母矿",icon:"💵",base:80,growth:1.22,max:null,apply:(i,t)=>{i.cashMult+=t*.1},eff:i=>`全局 Cash ×${(1+i*.1).toFixed(1)}`},{id:"ws_start",cat:"economy",name:"开局储备",icon:"🏦",base:60,growth:1.2,max:null,apply:()=>{},eff:i=>`开局 Cash +${i*120}`},{id:"un_multi",cat:"unlock",name:"解锁·多重弹道",icon:"🔱",base:300,growth:1,max:1,unlocks:"a_multi",eff:()=>"火力面板新增项"},{id:"un_pierce",cat:"unlock",name:"解锁·穿甲弹道",icon:"🔩",base:500,growth:1,max:1,unlocks:"a_pierce",eff:()=>"破护盾气球减伤"},{id:"un_reduce",cat:"unlock",name:"解锁·减伤护甲",icon:"🦺",base:250,growth:1,max:1,unlocks:"d_reduce",eff:()=>"防护面板新增项"},{id:"un_knock",cat:"unlock",name:"解锁·击退迟滞",icon:"🪃",base:250,growth:1,max:1,unlocks:"d_knock",eff:()=>"命中概率击退逃走目标"},{id:"un_interest",cat:"unlock",name:"解锁·利息",icon:"🏦",base:200,growth:1,max:1,unlocks:"e_interest",eff:()=>"经济面板新增项"},{id:"un_wcoin",cat:"unlock",name:"解锁·每波 Coin",icon:"💠",base:350,growth:1,max:1,unlocks:"e_wcoin",eff:()=>"波末额外发放 Coin"}],Ht=Object.fromEntries(W.map(i=>[i.id,i]));function C(i,t){return i.workshop?.[t]||0}function ot(i,t){return P(i.base,i.growth,t)}function wt(i){let t={damage:14,fireRate:2.6,critChance:.05,critMult:2,multishot:0,pierce:!1,maxShield:$.baseShield,shieldRegen:2,maxHp:$.baseHp,dmgReduce:0,knockback:0,cashMult:1,waveCash:0,coinMult:1,waveCoin:0,interestRate:0};for(let e of W){let s=C(i,e.id);s>0&&e.apply&&e.apply(t,s)}return t}function xt(i){return L.startCash+C(i,"ws_start")*120}function St(i){let t=new Set(S.filter(e=>e.unlock).map(e=>e.id));for(let e of W)e.unlocks&&C(i,e.id)>0&&t.add(e.unlocks);return t}function _t(i,t){let e=Ht[t];if(!e)return{ok:!1,save:i,reason:"无此条目"};let s=C(i,t);if(e.max!=null&&s>=e.max)return{ok:!1,save:i,reason:"已满级"};let a=ot(e,s);return i.coin<a?{ok:!1,save:i,reason:"Coin 不足"}:{ok:!0,save:{...i,coin:i.coin-a,workshop:{...i.workshop,[t]:s+1}},cost:a}}function lt(){return{dmgMul:1,rateMul:1,critAdd:0,shieldMul:1,regenMul:1,multiAdd:0,knockAdd:0,cashMul:1,coinMul:1}}var Ot=[{id:"fire",name:"烈焰弹头",icon:"🔥",desc:"伤害 ×1.5",apply:i=>{i.perkMods.dmgMul*=1.5}},{id:"rate",name:"狂热射速",icon:"⚡",desc:"攻速 ×1.35",apply:i=>{i.perkMods.rateMul*=1.35}},{id:"crit",name:"精准之眼",icon:"🎯",desc:"暴击率 +15%",apply:i=>{i.perkMods.critAdd+=.15}},{id:"wall",name:"钢铁壁垒",icon:"🛡️",desc:"护盾上限 ×1.5",apply:i=>{i.perkMods.shieldMul*=1.5}},{id:"gold",name:"黄金手套",icon:"💰",desc:"击杀 Cash ×1.6",apply:i=>{i.perkMods.cashMul*=1.6}},{id:"coin",name:"点石成金",icon:"🪙",desc:"击杀 Coin ×1.5",apply:i=>{i.perkMods.coinMul*=1.5}},{id:"multi",name:"散射弹幕",icon:"🔱",desc:"多重弹道 +1",apply:i=>{i.perkMods.multiAdd+=1}},{id:"magnet",name:"磁暴线圈",icon:"🪃",desc:"击退几率 +25%",apply:i=>{i.perkMods.knockAdd+=.25}},{id:"rage",name:"嗜血狂暴",icon:"🩸",desc:"伤害 ×2 · 护盾回复 ×0.4",tradeoff:!0,apply:i=>{i.perkMods.dmgMul*=2,i.perkMods.regenMul*=.4}},{id:"greed",name:"贪婪诅咒",icon:"👑",desc:"Cash ×2 · 暴击率 -10%",tradeoff:!0,apply:i=>{i.perkMods.cashMul*=2,i.perkMods.critAdd-=.1}},{id:"overclock",name:"超频核心",icon:"⏩",desc:"攻速 ×1.7 · 伤害 ×0.8",tradeoff:!0,apply:i=>{i.perkMods.rateMul*=1.7,i.perkMods.dmgMul*=.8}}];function Tt(){let i=[...Ot],t=[];for(let e=0;e<3&&i.length;e++){let s=Math.floor(Math.random()*i.length);t.push(i.splice(s,1)[0])}return t}var Pt="balloon_hunter_save_v1",q=Object.freeze({version:1,coin:0,workshop:{},unlockedTier:1,best:{wave:0,tier:1,coinRun:0},totalRuns:0,totalCoinEarned:0,lastOnline:0,bestCoinPerSec:0,settings:{sound:!0}});function Ct(){try{let i=localStorage.getItem(Pt);if(!i)return structuredClone(q);let t=JSON.parse(i);return{...structuredClone(q),...t,best:{...q.best,...t.best||{}},settings:{...q.settings,...t.settings||{}},workshop:{...t.workshop||{}}}}catch(i){return console.warn("[存档] 读取失败，使用默认档",i),structuredClone(q)}}function I(i){try{return localStorage.setItem(Pt,JSON.stringify(i)),i}catch(t){return console.warn("[存档] 写入失败",t),i}}var ht=()=>Math.random(),d=(i,t)=>i+Math.random()*(t-i),nt=(i,t)=>Math.floor(i+Math.random()*(t-i+1)),_=i=>i[Math.floor(Math.random()*i.length)],g=i=>Math.random()<i;var T=(i,t)=>i+(Math.random()*2-1)*t;var X=class{constructor(){this.timeScale=1,this.hitStopTimer=0,this.shakeMag=0,this.shakeX=0,this.shakeY=0,this.flashColor=null,this.flashAlpha=0}hitStop(t){this.hitStopTimer=Math.max(this.hitStopTimer,t)}addShake(t){this.shakeMag=Math.min(26,this.shakeMag+t)}flash(t,e=.5){this.flashColor=t,this.flashAlpha=Math.max(this.flashAlpha,e)}update(t){this.hitStopTimer>0?(this.hitStopTimer-=t,this.timeScale=.02):this.timeScale=1,this.shakeMag*=.84,this.shakeMag<.3&&(this.shakeMag=0),this.shakeX=(Math.random()*2-1)*this.shakeMag,this.shakeY=(Math.random()*2-1)*this.shakeMag,this.flashAlpha>0&&(this.flashAlpha*=.88,this.flashAlpha<.02&&(this.flashAlpha=0))}};var Ft=1500,V=class{constructor(t,e,s,a,r={}){this.x=t,this.y=e,this.vx=s,this.vy=a,this.dmg=r.dmg||1,this.crit=r.crit||!1,this.pierce=r.pierce||!1,this.radius=r.radius||4,this.color=r.color||"#fff7c4",this.life=2,this.hits=new Set,this.dead=!1}update(t){this.x+=this.vx*t,this.y+=this.vy*t,this.life-=t,(this.life<=0||this.y<-20||this.x<-20||this.x>n.turretX*2+20)&&(this.dead=!0)}},E=class{constructor(t,e,s,a,r,o){this.x=t,this.y=e;let l=Math.random()*Math.PI-Math.PI,h=120+Math.random()*160;this.vx=Math.cos(l)*h*.6,this.vy=Math.sin(l)*h-80,this.value=s,this.kind=a,this.tx=r,this.ty=o,this.state="fly",this.delay=.18+Math.random()*.12,this.speed=40,this.size=a==="coin"?9:7,this.spin=Math.random()*Math.PI*2,this.collected=!1,this.dead=!1}update(t){if(this.spin+=t*12,this.state==="fly")this.vy+=Ft*t,this.x+=this.vx*t,this.y+=this.vy*t,this.delay-=t,this.delay<=0&&(this.state="magnet");else{let e=this.tx-this.x,s=this.ty-this.y,a=Math.hypot(e,s)||1;this.speed=Math.min(1100,this.speed+2600*t),this.x+=e/a*this.speed*t,this.y+=s/a*this.speed*t,a<18&&(this.collected=!0,this.dead=!0)}}},k=class{constructor(t,e,s={}){this.x=t,this.y=e,this.vx=s.vx||0,this.vy=s.vy||0,this.life=s.life||.5,this.maxLife=this.life,this.size=s.size||4,this.color=s.color||"#fff",this.kind=s.kind||"confetti",this.grav=s.grav!=null?s.grav:600,this.drag=s.drag!=null?s.drag:.98,this.rot=Math.random()*Math.PI*2,this.rotV=(Math.random()*2-1)*12,this.r0=this.size,this.dead=!1}update(t){this.vy+=this.grav*t,this.vx*=this.drag,this.vy*=this.drag,this.x+=this.vx*t,this.y+=this.vy*t,this.rot+=this.rotV*t,this.life-=t,this.kind==="ring"&&(this.size=this.r0*(1+(1-this.life/this.maxLife)*3)),this.kind==="smoke"&&(this.size=this.r0*(1+(1-this.life/this.maxLife)*1.6)),this.life<=0&&(this.dead=!0)}get alpha(){return Math.max(0,this.life/this.maxLife)}},M=class{constructor(t,e,s,a={}){this.x=t,this.y=e,this.text=s,this.kind=a.kind||"gain",this.color=a.color||"#fff",this.size=a.size||14,this.vy=a.vy||-42,this.vx=a.vx||0,this.life=a.life||1,this.maxLife=this.life,this.scale=a.kind==="crit"||a.kind==="loss"?.4:1,this.dead=!1}update(t){this.y+=this.vy*t,this.x+=this.vx*t,this.vy*=.92,this.life-=t,this.scale<1&&(this.scale=Math.min(1,this.scale+t*6)),this.life<=0&&(this.dead=!0)}get alpha(){let t=this.life/this.maxLife;return t>.4?1:t/.4}};var Et=940,K=class{constructor(){this.x=n.turretX,this.y=n.turretY,this.r=n.turretR,this.angle=-Math.PI/2,this.cd=0,this.recoil=0,this.muzzleFlash=0,this.damageFlash=0,this.shield=100,this.maxShield=100,this.hp=80,this.maxHp=80,this.dead=!1}reset(t){this.maxShield=t.maxShield,this.shield=t.maxShield,this.maxHp=t.maxHp,this.hp=t.maxHp,this.dead=!1,this.cd=0,this.angle=-Math.PI/2}aimAt(t,e){this.angle=Math.atan2(e-this.y,t-this.x)}get muzzleX(){return this.x+Math.cos(this.angle)*(this.r+8)}get muzzleY(){return this.y+Math.sin(this.angle)*(this.r+8)}get stage(){let t=this.hp/this.maxHp;return t>.66?0:t>.33?1:t>0?2:3}update(t,e){let s=e.stats;if(this.shield<this.maxShield&&(this.shield=Math.min(this.maxShield,this.shield+s.shieldRegen*t)),this.recoil=Math.max(0,this.recoil-t*6),this.muzzleFlash=Math.max(0,this.muzzleFlash-t*12),this.damageFlash=Math.max(0,this.damageFlash-t*4),this.cd-=t,this.cd<=0&&e.hasTarget()){this.fire(e);let a=Math.max(.5,s.fireRate);this.cd=1/a}}fire(t){let e=t.stats,s=Math.floor(e.multishot),a=e.multishot-s,r=1+s+(g(a)?1:0),o=r>1?.16:0;for(let l=0;l<r;l++){let h=r>1?(l/(r-1)-.5)*o*(r-1):0,c=this.angle+h,f=g(e.critChance),v=Math.round(e.damage*(f?e.critMult:1)),y=new V(this.muzzleX,this.muzzleY,Math.cos(c)*Et,Math.sin(c)*Et,{dmg:v,crit:f,pierce:e.pierce,radius:f?6:4,color:f?"#ffd54a":"#fff7c4"});t.bullets.push(y)}this.recoil=1,this.muzzleFlash=1}takeDamage(t,e){let s=e.stats,a=t*(1-(s.dmgReduce||0));return this.damageFlash=1,this.shield>0?(this.shield-=a,this.shield<0&&(this.hp+=this.shield,this.shield=0),e.audio.play("shieldHit")):(this.hp-=a,e.audio.play("hurt")),e.feedback.addShake(6),this.hp<=0?(this.hp=0,this.dead=!0,!0):!1}};var Rt=["#ff5d6c","#ff9f43","#ffd54a","#4ee07a","#46c2ff","#a55eea","#ff6bcb"],j={basic:{name:"普通气球",track:"prey",weight:1,elite:!1,hpMul:1,speedMul:1,cashMul:1,radius:21,behavior:"rise_wobble",material:"balloon"},fast:{name:"疾速气球",track:"prey",weight:.7,elite:!1,hpMul:.55,speedMul:1.85,cashMul:1,radius:16,behavior:"rise_zigzag",material:"balloon",color:"#2ee6c8"},tank:{name:"厚皮气球",track:"prey",weight:.55,elite:!1,hpMul:2.8,speedMul:.6,cashMul:2.4,radius:33,behavior:"rise",material:"balloon",color:"#ff9f43",layers:5},shield:{name:"护盾气球",track:"prey",weight:.32,elite:!1,hpMul:1.6,speedMul:.85,cashMul:1.5,radius:26,behavior:"rise_wobble",material:"metal",color:"#5b8def",dmgReduce:.6},thief:{name:"窃贼气球",track:"prey",weight:0,elite:!0,hpMul:2.2,speedMul:1.2,cashMul:4,radius:28,behavior:"hover_drain",material:"balloon",color:"#a55eea",drainPct:.015,hoverSec:7},timer:{name:"计时气球",track:"prey",weight:0,elite:!0,hpMul:3.2,speedMul:.75,cashMul:7,radius:31,behavior:"timer_rise",material:"balloon",color:"#ffd54a",timerSec:30,escapeSpeedMul:2.4},splitter:{name:"分裂气球",track:"prey",weight:0,elite:!0,hpMul:1.6,speedMul:1,cashMul:1,radius:27,behavior:"rise_wobble",material:"balloon",color:"#ff6bcb",splitGen:2},dart:{name:"空降飞针",track:"breaker",weight:.45,elite:!1,hpMul:.85,speedMul:1,cashMul:.5,radius:17,behavior:"dive",material:"metal",color:"#b33939",landingDmgMul:1},boss:{name:"运宝飞艇",track:"prey",weight:0,elite:!0,boss:!0,hpMul:1,speedMul:.32,cashMul:8,radius:70,behavior:"boss_drift",material:"metal"}},Yt=["basic","fast","tank","shield","dart"],At=["thief","timer","splitter"];function ct(i,t){let e=Yt.filter(r=>!(r==="dart"&&t<6||(r==="tank"||r==="shield")&&t<4)),s=0;for(let r of e)s+=j[r].weight;let a=i()*s;for(let r of e)if(a-=j[r].weight,a<=0)return r;return"basic"}var Dt=1,R=class{constructor(t,e,s,a={}){let r=j[t];this.id=Dt++,this.type=t,this.def=r,this.track=r.track,this.material=r.material,this.elite=!!r.elite,this.boss=!!r.boss;let o=F(e,s);this.maxHp=this.boss?pt(e,s):Math.round(o*r.hpMul),a.hpScale&&(this.maxHp=Math.round(this.maxHp*a.hpScale)),this.hp=this.maxHp;let l=et(o);this.cashValue=Math.round(l*r.cashMul*(a.cashScale||1)),this.coinValue=Math.round(ut(o,s)*r.cashMul*(a.cashScale||1)),this.boss&&(this.bossReward=mt(e,s)),this.baseSpeed=r.speedMul*vt(s)*dt,this.radius=(r.radius||20)*(a.rScale||1),this.baseR=this.radius,this.color=r.color||_(Rt),this.dmgReduce=r.dmgReduce||0,this.squashX=1,this.squashY=1,this.hitFlash=0,this.wobblePhase=Math.random()*Math.PI*2,this.wobbleAmt=r.behavior==="rise_zigzag"?46:20,this.escaping=!1,this.escaped=!1,this.landed=!1,this.dead=!1,this.killed=!1,this.age=0,this.layers=r.layers||1,this.curLayer=this.layers,this._initSpawn(a),t==="thief"&&(this.hoverY=n.escapeY+150+Math.random()*80,this.hoverTimer=r.hoverSec,this.hovering=!1),t==="timer"&&(this.timer=r.timerSec),t==="dart"&&(this.tx=n.turretX,this.ty=n.turretY),this.splitGen=a.splitGen!=null?a.splitGen:r.splitGen||0,this.boss&&(this.phase=1,this.bossTimer=bt,this.leakAccu=0,this.leaked=0,this.dir=a.x<n.turretX?1:-1,this.shake=0)}_initSpawn(t){if(t.x!=null&&t.y!=null){this.x=t.x,this.y=t.y;return}this.track==="breaker"?(this.x=Math.random()<.5?50+Math.random()*80:p.W-50-Math.random()*80,this.y=n.battleTop-10):this.boss?(this.x=Math.random()<.5?-60:p.W+60,this.y=n.battleTop+70):(this.x=50+Math.random()*(p.W-100),this.y=n.battleBottom+20+Math.random()*30)}update(t,e){switch(this.age+=t,this.squashX+=(1-this.squashX)*Math.min(1,t*14),this.squashY+=(1-this.squashY)*Math.min(1,t*14),this.hitFlash=Math.max(0,this.hitFlash-t*5),this.def.behavior){case"rise":this._rise(t,0);break;case"rise_wobble":this._rise(t,this.wobbleAmt);break;case"rise_zigzag":this._rise(t,this.wobbleAmt);break;case"hover_drain":this._thief(t,e);break;case"timer_rise":this._timer(t);break;case"dive":this._dart(t,e);break;case"boss_drift":this._boss(t,e);break;default:this._rise(t,0)}}_rise(t,e){this.wobblePhase+=t*2.2;let s=this.baseSpeed;this.y<n.escapeY+60&&(this.escaping=!0,s*=1.7),this.y-=s*t,e&&(this.x+=Math.sin(this.wobblePhase)*e*t),this.squashY+=(1.04-this.squashY)*.04,this.y<=n.escapeY&&(this.escaped=!0)}_thief(t,e){if(!this.hovering)this.y-=this.baseSpeed*t,this.y<=this.hoverY&&(this.hovering=!0);else{if(this.wobblePhase+=t*3,this.x+=Math.sin(this.wobblePhase)*14*t,this.hoverTimer-=t,e){let s=e.drainCash(this.def.drainPct*t);this.coinValue+=0}this.hoverTimer<=0&&(this.hovering=!1,this.escaping=!0,this.baseSpeed=this.def.speedMul*70)}this.y<=n.escapeY&&(this.escaped=!0)}_timer(t){this.wobblePhase+=t*1.8,this.timer-=t;let e=this.baseSpeed;this.timer<=0&&(this.escaping=!0,e=this.baseSpeed*this.def.escapeSpeedMul),this.y-=e*t,this.x+=Math.sin(this.wobblePhase)*14*t,this.y<=n.escapeY&&(this.escaped=!0)}_dart(t,e){let s=this.tx-this.x,a=this.ty-this.y,r=Math.hypot(s,a)||1,o=this.baseSpeed*1.6;this.x+=s/r*o*t,this.y+=a/r*o*t,r<n.turretR+this.radius&&(this.landed=!0,this.dead=!0,e&&e.landerHit(this))}_boss(t,e){let s=this.hp/this.maxHp;if(this.phase=s>.8?1:s>.6?2:s>.35?3:s>.1?4:5,this.x+=this.dir*this.baseSpeed*t,this.x<90?this.dir=1:this.x>p.W-90&&(this.dir=-1),this.wobblePhase+=t*1.5,this.y+=Math.sin(this.wobblePhase)*8*t,this.shake=this.phase>=3?(this.phase-2)*2:0,this.phase>=2&&e){let a=this.phase>=3?2:1;if(this.leakAccu+=t*a,this.leakAccu>=.45){this.leakAccu=0;let r=Math.round(this.bossReward*.012);this.leaked<this.bossReward*.25&&(this.leaked+=r,e.spawnBossLeak(this,r))}}this.bossTimer-=t,this.bossTimer<=0&&(this.escaped=!0,this.escaping=!0)}takeDamage(t,e={}){if(this.dead)return{died:!1,dealt:0,popped:0,shielded:!1};let s=!1,a=t;this.dmgReduce>0&&!e.pierce&&(a=t*(1-this.dmgReduce),s=!0),a=Math.max(1,a);let r=this.hp;this.hp-=a,this.hitFlash=1,this.squashX=1.35,this.squashY=.7;let o=0;if(this.layers>1&&!this.dead){let h=this.maxHp/this.layers,c=Math.max(0,Math.ceil(this.hp/h));for(;this.curLayer>c&&this.curLayer>1;)this.curLayer--,o++,this.radius=this.baseR*(.55+.45*(this.curLayer/this.layers))}let l=!1;return this.hp<=0&&(this.hp=0,this.dead=!0,this.killed=!0,l=!0),{died:l,dealt:Math.min(r,a),popped:o,shielded:s}}applyKnockback(){this.boss||this.track==="breaker"||(this.y+=28,this.squashX=1.2,this.squashY=.85,this.y>n.escapeY&&(this.escaping=!1))}get treasureScale(){return Math.min(2.2,.5+this.def.cashMul*.35)}};var Bt={normal:"普通波",elite:"精英波",cash:"运钞波",rush:"逃逸潮",boss:"Boss 波",bonus:"奖励波"},Q=class{constructor(t){this.game=t,this.tier=t.tier,this.wave=0,this.type="normal",this.phase="idle",this.queue=[],this.spawnTimer=0,this.spawnGap=.42,this.settleTimer=0,this.nextCashWave=nt(8,12)}start(t=1){this.beginWave(t)}classify(t){return t%w.bossEvery===0?"boss":t>1&&t%w.bossEvery===1?"bonus":t>=w.rushFromWave&&g(w.rushChance)?"rush":t>=this.nextCashWave?(this.nextCashWave=t+nt(w.cashWaveEvery[0],w.cashWaveEvery[1]),"cash"):g(w.eliteChance)?"elite":"normal"}buildQueue(t,e){let s=st(t),a=[];if(e==="boss")return a.push({type:"boss"}),a;if(e==="bonus"){for(let o=0;o<6;o++)a.push({type:"basic",opts:{hpScale:.22,cashScale:1.8,rScale:.9},color:"#6ef0a0"});return a}if(e==="elite"){a.push({type:_(At)});let r=Math.max(3,s-2);for(let o=0;o<r;o++)a.push({type:ct(ht,t)})}else if(e==="cash")for(let r=0;r<s;r++)a.push({type:g(.3)?"tank":"basic",opts:{cashScale:2.6,hpScale:1.05},speedMul:1.4,color:"#ffd54a"});else if(e==="rush"){let r=Math.round(s*1.5);for(let o=0;o<r;o++)a.push({type:g(.5)?"fast":"basic",speedMul:1.3})}else for(let r=0;r<s;r++)a.push({type:ct(ht,t)});for(let r=a.length-1;r>0;r--){let o=Math.floor(Math.random()*(r+1));[a[r],a[o]]=[a[o],a[r]]}return a}beginWave(t){this.wave=t,this.type=this.classify(t),this.queue=this.buildQueue(t,this.type),this.spawnTimer=.3,this.spawnGap=this.type==="rush"?.16:this.type==="cash"?.3:.42,this.phase="spawning",this.game.onWaveStart(t,this.type,Bt[this.type])}spawnOne(t){let e=new R(t.type,this.wave,this.tier,t.opts||{});t.speedMul&&(e.baseSpeed*=t.speedMul),t.color&&(e.color=t.color),this.game.addEnemy(e)}update(t){switch(this.phase){case"spawning":this.spawnTimer-=t,this.spawnTimer<=0&&this.queue.length&&(this.spawnOne(this.queue.shift()),this.spawnTimer=this.spawnGap),this.queue.length===0&&(this.phase="clearing");break;case"clearing":this.game.enemies.length===0&&(this.game.onWaveCleared(this.wave,this.type),this.settleTimer=.55,this.phase="settle");break;case"settle":this.settleTimer-=t,this.settleTimer<=0&&this.afterSettle();break;case"waiting":break;default:break}}afterSettle(){let t=this.wave+1;this.phase="waiting",this.game.shouldPerk(t)?this.game.openPerk(()=>this.beginWave(t)):this.beginWave(t)}};var Lt={x:300,y:66};function Wt(i,t){let e=i.bullets;for(let s of e)s.update(t);for(let s of e)if(!s.dead)for(let a of i.enemies){if(a.dead||a.escaped||s.hits.has(a.id))continue;let r=a.x-s.x,o=a.y-s.y,l=a.radius+s.radius;if(r*r+o*o<=l*l)if(Nt(i,a,s),s.pierce)s.hits.add(a.id);else{s.dead=!0;break}}i.bullets=e.filter(s=>!s.dead)}function Nt(i,t,e){let s=i.stats,a=t.takeDamage(e.dmg,{pierce:e.pierce});if(Ut(i,e.x,e.y,t,e.crit),i.feedback.hitStop(e.crit?.05:.022),s.knockback>0&&g(s.knockback)&&t.applyKnockback(),e.crit&&i.floats.push(new M(t.x+d(-6,6),t.y-t.radius,u(a.dealt),{kind:"crit",color:"#ffd54a",size:17,vy:-64})),a.shielded?i.audio.play("metal"):e.crit?i.audio.play("crit"):i.audio.play("hit"),a.popped>0)for(let r=0;r<a.popped;r++)Gt(i,t);a.died&&Xt(i,t)}function Ut(i,t,e,s,a){let r=a?6:3;if(s.material==="metal")for(let o=0;o<r;o++)i.particles.push(new k(t,e,{vx:d(-160,160),vy:d(-220,-40),life:d(.18,.34),size:d(1.5,3),color:_(["#fff","#ffe08a","#ffd54a"]),kind:"spark",grav:700,drag:.9}));else for(let o=0;o<r;o++)i.particles.push(new k(t,e,{vx:d(-120,120),vy:d(-180,-20),life:d(.3,.6),size:d(2,4),color:s.color,kind:"confetti",grav:500}))}function Gt(i,t){i.audio.play("pop"),i.feedback.addShake(2);let e=Math.round(t.cashValue*i.stats.cashMult/(t.layers+1));e>0&&z(i,t.x,t.y,e,"cash",2);for(let s=0;s<8;s++)i.particles.push(new k(t.x,t.y,{vx:d(-200,200),vy:d(-240,-40),life:d(.3,.6),size:d(2,5),color:t.color,kind:"confetti",grav:520}))}function Xt(i,t){if(i.run.kills++,t.elite&&i.run.elites++,t.boss){Qt(i,t);return}i.audio.play("pop"),i.feedback.hitStop(.03),i.feedback.addShake(3),Vt(i,t),Kt(i,t),t.type==="splitter"&&t.splitGen>0&&jt(i,t)}function Vt(i,t){let e=Math.round(t.cashValue*i.stats.cashMult),s=Math.round(t.coinValue*i.stats.coinMult);e>0&&z(i,t.x,t.y,e,"cash",t.boss?10:$t(e)),s>0&&z(i,t.x,t.y,s,"coin",$t(s,3))}function $t(i,t=5){return Math.max(1,Math.min(t,Math.round(i/30)))}function z(i,t,e,s,a,r){r=Math.max(1,r);let o=Math.floor(s/r),l=a==="coin"?Lt.x:i.turret.x,h=a==="coin"?Lt.y:i.turret.y;for(let c=0;c<r;c++){let f=c===0?s-o*(r-1):o;f<=0||i.drops.push(new E(T(t,14),T(e,14),f,a,l,h))}}function Kt(i,t){let e=t.color,s=Math.min(20,8+Math.round(t.radius/2));for(let a=0;a<s;a++)i.particles.push(new k(t.x,t.y,{vx:d(-260,260),vy:d(-320,-40),life:d(.4,.8),size:d(2,6),color:e,kind:"confetti",grav:560}));i.particles.push(new k(t.x,t.y,{vx:0,vy:0,life:.3,size:t.radius*.8,color:"#ffffff",kind:"ring",grav:0,drag:1}))}function jt(i,t){for(let e=0;e<2;e++){let s=new R("splitter",i.wave,i.tier,{splitGen:t.splitGen-1,hpScale:.5,cashScale:.5,rScale:.72});s.x=t.x+(e===0?-22:22),s.y=t.y,s.baseSpeed*=1.3,s.color=t.color,i.addEnemy(s)}}function Qt(i,t){i.audio.play("bossDie"),i.feedback.hitStop(.14),i.feedback.addShake(22),i.feedback.flash("#ffe27a",.6),i.run.bossKills=(i.run.bossKills||0)+1;let e=Math.max(0,Math.round((t.bossReward-t.leaked)*i.stats.cashMult));e>0&&z(i,t.x,t.y,e,"cash",18);let s=Math.round(t.coinValue*i.stats.coinMult);s>0&&z(i,t.x,t.y,s,"coin",6);for(let a=0;a<40;a++)i.particles.push(new k(T(t.x,t.radius),T(t.y,t.radius*.6),{vx:d(-300,300),vy:d(-380,-60),life:d(.6,1.3),size:d(3,7),color:_(["#ffd54a","#ffac33","#fff",t.color||"#ff7043"]),kind:"confetti",grav:600}));i.floats.push(new M(t.x,t.y,"BOSS 坠毁!",{kind:"crit",color:"#ffe27a",size:22,vy:-50,life:1.4}))}var J=class{constructor({renderer:t,audio:e}){this.renderer=t,this.audio=e,this.ui=null,this.save=Ct(),this.feedback=new X,this.turret=new K,this.tier=1,this.wave=0,this.cash=0,this.levels={},this.unlocked=new Set,this.perkMods=lt(),this.enemySpeedMul=1,this.stats=null,this.enemies=[],this.bullets=[],this.drops=[],this.particles=[],this.floats=[],this.run=this._emptyRun(),this.phase="menu",this.time=0,this.lastManual=-99,this.manualAim={x:n.turretX,y:240},this.waveManager=null,this.perkResolve=null,this.reviveUsed=!1,this._saveDirty=!1,this._saveTimer=0,this._panelTimer=0,this._last=0,this.recomputeStats()}boot(){this.ui.showMenu(),this._last=performance.now(),requestAnimationFrame(this._loop)}_loop=t=>{let e=(t-this._last)/1e3;this._last=t,e>.05&&(e=.05),this.time+=e,this.feedback.update(e);let s=e*this.feedback.timeScale;this.phase==="battle"?this._updateBattle(s):this._updatePassive(s),this._saveTimer+=e,this._saveDirty&&this._saveTimer>2&&(I(this.save),this._saveDirty=!1,this._saveTimer=0),this.ui&&(this.ui.updateHUD(),this._panelTimer+=e,this._panelTimer>.2&&(this.ui.tickPanels(),this._panelTimer=0)),this.renderer.draw(this),requestAnimationFrame(this._loop)};_updateBattle(t){this.waveManager.update(t),this._updateAim(),this.turret.update(t,this);for(let e of this.enemies)e.update(t,this);this._reapEnemies(),Wt(this,t);for(let e of this.drops)e.update(t),e.collected&&this._collect(e);this.drops=this.drops.filter(e=>!e.dead),this._updateFx(t),this.turret.dead&&this._onTurretDead()}_updatePassive(t){this._updateFx(t)}_updateFx(t){for(let e of this.particles)e.update(t);this.particles=this.particles.filter(e=>!e.dead);for(let e of this.floats)e.update(t);this.floats=this.floats.filter(e=>!e.dead)}_updateAim(){if(this.time-this.lastManual<1)this.turret.aimAt(this.manualAim.x,this.manualAim.y);else{let t=this._autoTarget();t&&this.turret.aimAt(t.x,t.y)}}_autoTarget(){let t=null,e=-1e9;for(let s of this.enemies){if(s.dead||s.escaped)continue;let a;s.track==="breaker"?a=3e3-this._distTurret(s):s.type==="timer"?a=2e3-s.timer*12:s.boss?a=700:a=900-s.y+s.cashValue*.02,a>e&&(e=a,t=s)}return t}_distTurret(t){return Math.hypot(t.x-this.turret.x,t.y-this.turret.y)}hasTarget(){return this.enemies.some(t=>!t.dead&&!t.escaped)}setManualAim(t,e){this.manualAim={x:t,y:e},this.lastManual=this.time}addEnemy(t){this.enemies.push(t)}drainCash(t){let e=this.cash*t;return this.cash-=e,this.run.stolen+=e,e}landerHit(t){let e=$.landerDmgBase*(1+(this.tier-1)*.35),s=this.turret.takeDamage(e,this);this.floats.push(new M(this.turret.x,this.turret.y-34,"-"+Math.round(e),{kind:"loss",color:"#ff6b6b",size:14,vy:-34}));for(let a=0;a<8;a++)this.particles.push(new k(t.x,t.y,{vx:d(-200,200),vy:d(-200,40),life:d(.2,.4),size:d(1,3),color:"#ffa726",kind:"spark",grav:600,drag:.9}));s&&(this.turret.dead=!0)}spawnBossLeak(t,e){let s=Math.round(e*this.stats.cashMult);this.drops.push(new E(T(t.x,t.radius*.6),t.y+t.radius*.4,s,"cash",this.turret.x,this.turret.y))}_collect(t){t.kind==="cash"?this.addCash(t.value):this.addCoin(t.value),this.audio.play("coin"),this.ui&&this.ui.flashCurrency(t.kind)}_reapEnemies(){for(let t of this.enemies)t.escaped&&!t._done&&(t._done=!0,this._handleEscape(t),t.dead=!0);this.enemies=this.enemies.filter(t=>!t.dead)}_handleEscape(t){let e=Math.round(t.cashValue*this.stats.cashMult);this.run.escaped++,this.run.lossTotal+=e,this.floats.push(new M(t.x,n.escapeY+24,"-"+u(e),{kind:"loss",color:"#ff4757",size:t.boss?22:17,vy:-24,life:1.4})),t.boss&&this.floats.push(new M(p.W/2,n.escapeY+52,"飞艇逃脱!",{kind:"loss",color:"#ff6b6b",size:20,life:1.4})),this.audio.play("lose"),this.feedback.addShake(t.boss?10:3),this.ui&&this.ui.flashCurrency("lost")}addCash(t){this.cash+=t,this.run.cashEarned+=t}addCoin(t){this.save.coin+=t,this.run.coinEarned+=t,this._saveDirty=!0}get coin(){return this.save.coin}onWaveStart(t,e,s){this.wave=t,this.run.maxWave=Math.max(this.run.maxWave,t),e==="boss"&&this.audio.play("boss"),this.ui&&this.ui.onWaveStart(t,e,s)}onWaveCleared(t){let e=ft(t)+(this.stats.waveCash||0);this.addCash(e);let s="+"+u(e);if(this.stats.interestRate>0){let a=Math.min(L.interestCap,Math.floor(this.cash*this.stats.interestRate));a>0&&(this.addCash(a),s+=`  利息+${u(a)}`)}this.stats.waveCoin>0&&this.addCoin(this.stats.waveCoin),this.floats.push(new M(n.turretX,n.turretY-72,s,{kind:"gain",color:"#4ee07a",size:14,vy:-34,life:1.2}))}shouldPerk(t){return t===10||t>10&&(t-10)%15===0}openPerk(t){this.phase="perk",this.perkResolve=t,this.ui.showPerk(Tt(),e=>this._applyPerk(e))}_applyPerk(t){t.apply(this),this.recomputeStats(),this.audio.play("perk");let e=this.perkResolve;this.perkResolve=null,this.phase="battle",this.ui.hideOverlay(),e&&e()}recomputeStats(){let t=wt(this.save);for(let s of S){let a=this.levels[s.id]||0;a>0&&this.unlocked.has(s.id)&&s.apply(t,a)}let e=this.perkMods;if(t.damage*=e.dmgMul,t.fireRate*=e.rateMul,t.critChance=Math.max(0,t.critChance+e.critAdd),t.maxShield*=e.shieldMul,t.shieldRegen*=e.regenMul,t.multishot+=e.multiAdd,t.knockback+=e.knockAdd,t.cashMult*=e.cashMul,t.coinMult*=e.coinMul,Mt(t),this.stats=t,this.turret){let s=t.maxHp-this.turret.maxHp;s>0&&(this.turret.hp+=s);let a=t.maxShield-this.turret.maxShield;a>0&&(this.turret.shield+=a),this.turret.maxHp=t.maxHp,this.turret.maxShield=t.maxShield}}buyUpgrade(t,e){if(this.phase!=="battle")return!1;let s=G[t];if(!s||!this.unlocked.has(t))return!1;let a=this.levels[t]||0;if(s.max!=null&&a>=s.max)return!1;let r,o;if(e===-1){let l=s.max!=null?s.max-a:9999,h=B(s.base,s.growth,a,this.cash,l);r=h.count,o=h.cost}else r=e,s.max!=null&&(r=Math.min(r,s.max-a)),o=D(s.base,s.growth,a,r);return r<=0||this.cash<o?!1:(this.cash-=o,this.levels[t]=a+r,this.recomputeStats(),this.audio.play("upgrade"),this.ui&&this.ui.tickPanels(),!0)}startRun(t){this.tier=t,this.wave=0,this.levels={},this.perkMods=lt(),this.enemySpeedMul=1,this.unlocked=St(this.save),this.cash=xt(this.save),this.enemies=[],this.bullets=[],this.drops=[],this.particles=[],this.floats=[],this.run=this._emptyRun(),this.reviveUsed=!1,this.recomputeStats(),this.turret.reset(this.stats),this.waveManager=new Q(this),this.waveManager.tier=t,this.phase="battle",this.ui.enterBattle(),this.waveManager.start(1),this.save.totalRuns=(this.save.totalRuns||0)+1,this._saveDirty=!0}retreat(){this.phase==="battle"&&(this.run.maxWave<L.retreatGraceWave||this.endRun("retreat"))}revive(){this.turret.dead=!1,this.turret.hp=this.turret.maxHp*.5,this.turret.shield=this.turret.maxShield*.5,this.reviveUsed=!0,this.phase="battle",this.ui.hideOverlay()}_onTurretDead(){this.phase==="battle"&&(this.phase="dying",this.feedback.addShake(20),this.feedback.flash("#ff5050",.5),this.reviveUsed?this.endRun("destroyed"):this.ui.showRevive(()=>this.revive(),()=>this.endRun("destroyed")))}endRun(t){this.phase="result";let e=this.save.best;this.run.maxWave>e.wave&&(e.wave=this.run.maxWave,e.tier=this.tier),this.run.coinEarned>(e.coinRun||0)&&(e.coinRun=this.run.coinEarned),this.save.totalCoinEarned=(this.save.totalCoinEarned||0)+this.run.coinEarned,this.run.maxWave>=kt&&this.tier===this.save.unlockedTier&&this.tier<Y&&(this.save.unlockedTier=this.tier+1,this.run.tierUnlocked=this.tier+1),I(this.save),this._saveDirty=!1,this.ui.showResult(this._resultData(t))}backToMenu(){this.phase="menu",this.ui.showMenu()}_resultData(t){return{reason:t,tier:this.tier,maxWave:this.run.maxWave,coinEarned:this.run.coinEarned,kills:this.run.kills,elites:this.run.elites,escaped:this.run.escaped,lossTotal:this.run.lossTotal,bossKills:this.run.bossKills||0,tierUnlocked:this.run.tierUnlocked,totalCoin:this.save.coin}}_emptyRun(){return{kills:0,elites:0,escaped:0,lossTotal:0,coinEarned:0,cashEarned:0,stolen:0,bossKills:0,maxWave:0,startTime:this.time}}};var b=i=>document.getElementById(i),Z=class{constructor(t){this.g=t,this.audio=t.audio,this.panel="attack",this.mult=1,this.btns={},this.selTier=t.save.unlockedTier,this._lastResult=null,this._cache(),this._bind()}_cache(){this.el={tier:b("hud-tier"),wave:b("hud-wave"),wtype:b("hud-wavetype"),retreat:b("btn-retreat"),barShield:b("bar-shield"),txtShield:b("txt-shield"),barHp:b("bar-hp"),txtHp:b("txt-hp"),cash:b("hud-cash"),coin:b("hud-coin"),lost:b("hud-lost"),panelList:b("panel-list"),overlay:b("overlay"),hint:b("aim-hint"),tabs:[...document.querySelectorAll(".tab")],mults:[...document.querySelectorAll(".mult")],curCash:document.querySelector(".cur-cash"),curCoin:document.querySelector(".cur-coin"),curLost:document.querySelector(".cur-lost")}}_bind(){this.el.tabs.forEach(t=>t.addEventListener("click",()=>{this.el.tabs.forEach(e=>e.classList.remove("tab-active")),t.classList.add("tab-active"),this.panel=t.dataset.panel,this.buildPanels()})),this.el.mults.forEach(t=>t.addEventListener("click",()=>{this.el.mults.forEach(e=>e.classList.remove("tab-active")),t.classList.add("tab-active"),this.mult=+t.dataset.mult,this.tickPanels()})),this.el.retreat.addEventListener("click",()=>this.g.retreat()),this.el.panelList.addEventListener("click",t=>{let e=t.target.closest(".up-btn");if(!e)return;let s=e.dataset.id;if(!this.g.unlocked.has(s)){this._toast("需在工坊解锁该项");return}this.g.buyUpgrade(s,this.mult)})}updateHUD(){let t=this.g,e=t.turret;this.el.cash.textContent=u(t.cash),this.el.coin.textContent=u(t.coin),this.el.lost.textContent=u(t.run.lossTotal),this.el.tier.textContent="T"+t.tier,this.el.barShield.style.width=100*e.shield/Math.max(1,e.maxShield)+"%",this.el.txtShield.textContent="护盾 "+u(Math.ceil(e.shield)),this.el.barHp.style.width=100*e.hp/Math.max(1,e.maxHp)+"%",this.el.txtHp.textContent="生命 "+u(Math.ceil(e.hp))}flashCurrency(t){let e=t==="coin"?this.el.curCoin:t==="lost"?this.el.curLost:this.el.curCash;e&&(e.classList.remove("pulse"),e.offsetWidth,e.classList.add("pulse"))}onWaveStart(t,e,s){this.el.wave.textContent=t,this.el.wtype.textContent=s;let a=["boss","elite","rush","cash","bonus"].includes(e)?e:"";this.el.wtype.className="wave-type "+a,this.el.retreat.disabled=this.g.run.maxWave<10}enterBattle(){this.hideOverlay(),this.buildPanels(),this.onWaveStart(1,"normal","普通波"),this.el.hint.classList.remove("hidden")}buildPanels(){let t=this.el.panelList;t.innerHTML="",this.btns={};for(let e of S.filter(s=>s.panel===this.panel)){let s=this.g.unlocked.has(e.id),a=document.createElement("button");a.className="up-btn"+(s?"":" locked"),a.dataset.id=e.id,a.innerHTML=`<span class="up-name">${e.icon} ${e.name} <span class="up-lv"></span></span><span class="up-eff"></span><span class="up-cost"></span>`,t.appendChild(a),this.btns[e.id]={btn:a,lv:a.querySelector(".up-lv"),eff:a.querySelector(".up-eff"),cost:a.querySelector(".up-cost"),unlocked:s}}this.tickPanels()}tickPanels(){let t=this.g;if(["battle","perk","dying"].includes(t.phase))for(let e in this.btns){let s=G[e],a=this.btns[e],r=t.levels[e]||0;if(!a.unlocked){a.lv.textContent="",a.eff.textContent="进阶项",a.cost.textContent="🔒 工坊解锁",a.cost.className="up-cost maxed";continue}if(a.lv.textContent="Lv."+r,a.eff.textContent=s.eff(r),s.max!=null&&r>=s.max){a.cost.textContent="已满级",a.cost.className="up-cost maxed",a.btn.classList.add("maxed"),a.btn.classList.remove("affordable");continue}let o,l;if(this.mult===-1){let c=s.max!=null?s.max-r:9999,f=B(s.base,s.growth,r,t.cash,c);f.count>0?(o=f.cost,l=`💵 ${u(f.cost)} ×${f.count}`):(o=P(s.base,s.growth,r),l=`💵 ${u(o)}`)}else{let c=this.mult;s.max!=null&&(c=Math.min(c,s.max-r)),o=D(s.base,s.growth,r,c),l=`💵 ${u(o)}`+(this.mult>1?` ×${c}`:"")}a.cost.textContent=l;let h=t.cash>=o;a.cost.className="up-cost"+(h?"":" cant"),a.btn.classList.toggle("affordable",h),a.btn.classList.remove("maxed")}}_overlay(t){this.el.overlay.innerHTML=t,this.el.overlay.classList.remove("hidden")}hideOverlay(){this.el.overlay.classList.add("hidden"),this.el.overlay.innerHTML=""}_on(t,e){let s=b(t);s&&s.addEventListener("click",e)}_toast(t){let e=document.createElement("div");e.textContent=t,e.style.cssText="position:absolute;left:50%;top:58%;transform:translateX(-50%);background:rgba(0,0,0,.82);color:#fff;padding:8px 16px;border-radius:10px;z-index:60;font-size:13px;pointer-events:none",b("game").appendChild(e),setTimeout(()=>e.remove(),1200)}showMenu(){let t=this.g,e=t.save.best,s=t.save.unlockedTier;this.selTier>s&&(this.selTier=s);let a="";for(let o=1;o<=Y;o++){let l=o>s,h=o===1?"1.0":it(o).toFixed(1);a+=`<div class="tier-opt ${o===this.selTier?"sel":""} ${l?"locked":""}" data-tier="${o}"><div class="tn">T${o}</div><div class="tm">${l?"🔒":"🪙×"+h}</div></div>`}let r=e.wave>0?`<div class="sub">🏆 最佳 Wave ${e.wave} · T${e.tier}　|　🪙 ${u(t.save.coin)}</div>`:`<div class="sub">🪙 金币 ${u(t.save.coin)}</div>`;this._overlay(`
+      <div class="modal">
+        <div class="title-big">打气球</div>
+        <div class="title-en">BALLOON HUNTER</div>
+        <div class="sub">天上飘的，都是你的钱 — 打爆夺宝，别让它逃走！</div>
+        ${r}
+        <div class="sub" style="margin-top:10px">选择 Tier（越高越值钱，也越危险）</div>
+        <div class="tier-pick">${a}</div>
+        <button class="btn btn-primary" id="m-start">▶ 开始狩猎</button>
+        <button class="btn btn-coin" id="m-shop">🔧 工坊强化</button>
+        <div class="sub" style="margin-top:10px">移动鼠标 / 手指瞄准 · 自动开火</div>
+      </div>`),this.el.overlay.querySelectorAll(".tier-opt:not(.locked)").forEach(o=>o.addEventListener("click",()=>{this.selTier=+o.dataset.tier,this.showMenu()})),this._on("m-start",()=>{this.audio.init(),this.g.startRun(this.selTier)}),this._on("m-shop",()=>{this.audio.init(),this.openWorkshop("menu")})}openWorkshop(t){this._renderWorkshop(t||"menu")}_renderWorkshop(t){let e=this.g,s=[["attack","🔥 火力栏"],["defense","🛡️ 拦截栏"],["economy","💰 经济栏"],["unlock","🔓 解锁栏"]],a=`<div class="modal"><h2>🔧 工坊</h2><div class="sub">用 Coin 永久强化 · 🪙 余额 ${u(e.save.coin)}</div>`;for(let[r,o]of s){a+=`<div class="shop-cat">${o}</div>`;for(let l of W.filter(h=>h.cat===r)){let h=C(e.save,l.id),c=l.max!=null&&h>=l.max,f=ot(l,h),v=!c&&e.save.coin>=f,y=l.cat==="unlock"?h>0?"已解锁":"未解锁":"Lv."+h,m=c?l.eff(h):l.eff(h+1),O=c?l.cat==="unlock"?"✓":"满":`🪙 ${u(f)}`;a+=`<div class="shop-item"><div class="info"><div class="nm">${l.icon} ${l.name}</div><div class="ef">${m}</div><div class="lv">${y}</div></div><button class="shop-buy" data-ws="${l.id}" ${v?"":"disabled"}>${O}</button></div>`}}a+=`<button class="btn btn-ghost" id="ws-back">${t==="result"?"← 返回结算":"← 返回"}</button></div>`,this._overlay(a),this.el.overlay.querySelectorAll("[data-ws]").forEach(r=>r.addEventListener("click",()=>this._buyWs(r.dataset.ws,t))),this._on("ws-back",()=>{t==="result"&&this._lastResult?this.showResult(this._lastResult):this.showMenu()})}_buyWs(t,e){let s=_t(this.g.save,t);s.ok?(this.g.save=s.save,I(this.g.save),this.g.recomputeStats(),this.audio.play("upgrade"),this._renderWorkshop(e)):this._toast(s.reason)}showResult(t){this._lastResult=t;let s={retreat:"🎺 鸣金收兵",destroyed:"💥 炮台被突破"}[t.reason]||"战斗结束",a=t.tierUnlocked?`<div class="sub" style="color:#ffd54a;font-size:14px;margin:6px 0">🎉 解锁 Tier ${t.tierUnlocked}！更高倍率等你</div>`:"";this._overlay(`
+      <div class="modal">
+        <h2>${s}</h2>
+        <div class="sub">Tier ${t.tier} 战报</div>
+        <div class="stat-grid">
+          <div class="stat-cell wave"><div class="v">${t.maxWave}</div><div class="l">最高波数</div></div>
+          <div class="stat-cell coin"><div class="v">${u(t.coinEarned)}</div><div class="l">本局 Coin</div></div>
+          <div class="stat-cell"><div class="v">${t.kills}</div><div class="l">击爆数</div></div>
+          <div class="stat-cell loss"><div class="v">${u(t.lossTotal)}</div><div class="l">逃走损失</div></div>
+        </div>
+        ${a}
+        <button class="btn btn-primary" id="r-again">▶ 再来一局</button>
+        <button class="btn btn-coin" id="r-shop">🔧 工坊强化（🪙 ${u(t.totalCoin)}）</button>
+        <button class="btn btn-ghost" id="r-menu">主菜单</button>
+      </div>`),this._on("r-again",()=>this.g.startRun(this.g.tier)),this._on("r-shop",()=>this.openWorkshop("result")),this._on("r-menu",()=>this.g.backToMenu())}showPerk(t,e){this._overlay(`<div class="modal"><h2>⚡ 战地改装</h2><div class="sub">Wave ${this.g.wave} · 三选一，本局生效</div><div class="perk-row" id="perk-row"></div></div>`);let s=b("perk-row");t.forEach(a=>{let r=document.createElement("div");r.className="perk-card"+(a.tradeoff?" tradeoff":""),r.innerHTML=`<div class="pi">${a.icon}</div><div><div class="pt">${a.name}</div><div class="pd">${a.desc}</div></div>`,r.addEventListener("click",()=>e(a)),s.appendChild(r)})}showRevive(t,e){this._overlay(`
+      <div class="modal">
+        <h2>⚠️ 炮台告急</h2>
+        <div class="sub">护盾与生命已耗尽</div>
+        <button class="btn btn-primary" id="rev">📺 看广告续命（恢复 50%）</button>
+        <button class="btn btn-ghost" id="give">放弃 · 结算本局</button>
+        <div class="sub" style="margin-top:8px;opacity:.6">演示版：广告为模拟</div>
+      </div>`),this._on("rev",()=>{this.audio.play("upgrade"),t()}),this._on("give",e)}};var A=document.getElementById("stage"),qt=new N(A),H=new J({renderer:qt,audio:U}),Jt=new Z(H);H.ui=Jt;function Zt(i,t){let e=A.getBoundingClientRect();return{x:(i-e.left)/e.width*p.W,y:(t-e.top)/e.height*p.H}}function tt(i,t){let e=Zt(i,t);H.setManualAim(e.x,e.y)}A.addEventListener("mousemove",i=>tt(i.clientX,i.clientY));A.addEventListener("mousedown",i=>{U.init(),tt(i.clientX,i.clientY)});A.addEventListener("touchstart",i=>{U.init();let t=i.touches[0];t&&tt(t.clientX,t.clientY)},{passive:!0});A.addEventListener("touchmove",i=>{i.preventDefault();let t=i.touches[0];t&&tt(t.clientX,t.clientY)},{passive:!1});window.addEventListener("resize",()=>qt.resize());window.__game=H;H.boot();})();
+
+</script>
+</body>
+</html>
